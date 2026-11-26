@@ -54,11 +54,17 @@ while IFS= read -r ID || [[ -n "$ID" ]]; do
         exit 1
     }
 
-    KEY="$(git -C "$DCM" annex lookupkey "$FILE")"
+    BLOB="$(git -C "$DCM" rev-parse "HEAD:$FILE")"
+
+    KEY=""
+    if git -C "$DCM" annex lookupkey "$FILE" >/dev/null 2>&1; then
+        KEY="$(git -C "$DCM" annex lookupkey "$FILE")"
+    fi
 
     {
         echo "Subject=sub-$ID"
         echo "DCMFile=$FILE"
+        echo "DCMGitBlob=$BLOB"
         echo "DCMAnnexKey=$KEY"
     } >> "$MANIFEST"
 
@@ -75,19 +81,9 @@ echo "Starting one-group PEB estimation..."
 
 cd "$PEB"
 
-"$MATLAB_CMD" -batch \
-"addpath(fullfile(pwd,'code','pipeline')); \
- input_path=fullfile(pwd,'..','dcm','dcm_output','dcm_models'); \
- subids_file=fullfile(pwd,'code','covariates','subids_openneuro20.txt'); \
- dcm_peb_one_group(input_path,pwd,'emdn','SubIDsFile',subids_file); \
- S=load('peb_results/emdn/PEB_onegroup_results_emdn.mat'); \
- assert(isfield(S,'out')); \
- assert(isfield(S.out,'PEB')); \
- assert(isfield(S.out,'BMA')); \
- A=readmatrix('peb_results/emdn/bma_A_emdn_Intercept.csv'); \
- assert(isequal(size(A),[6,6])); \
- assert(all(isfinite(A(:)))); \
- disp('SUCCESS: OpenNeuro PEB validated');"
+MATCMD="addpath(fullfile(pwd,'code','pipeline')); input_path=fullfile(pwd,'..','dcm','dcm_output','dcm_models'); subids_file=fullfile(pwd,'code','covariates','subids_openneuro20.txt'); dcm_peb_one_group(input_path,pwd,'emdn','SubIDsFile',subids_file); S=load('peb_results/emdn/PEB_onegroup_results_emdn.mat'); assert(isfield(S,'out') && isfield(S.out,'PEB') && isfield(S.out,'BMA')); A=readmatrix('peb_results/emdn/bma_A_emdn_Intercept.csv'); assert(isequal(size(A),[6,6])); assert(all(isfinite(A(:)))); disp('SUCCESS: OpenNeuro PEB validated');"
+
+"$MATLAB_CMD" -batch "$MATCMD"
 
 test -f "$RESULT"
 test -f "$MATRIX"

@@ -60,11 +60,18 @@ while IFS= read -r ID || [[ -n "$ID" ]]; do
         exit 1
     fi
 
-    KEY="$(git -C "$DCM" annex lookupkey "$FILE")"
+    # Support both Git-tracked and Git-annex DCM models.
+    BLOB="$(git -C "$DCM" rev-parse "HEAD:$FILE")"
+
+    KEY=""
+    if git -C "$DCM" annex lookupkey "$FILE" >/dev/null 2>&1; then
+        KEY="$(git -C "$DCM" annex lookupkey "$FILE")"
+    fi
 
     {
         echo "Subject=sub-$ID"
         echo "DCMFile=$FILE"
+        echo "DCMGitBlob=$BLOB"
         echo "DCMAnnexKey=$KEY"
     } >> "$MANIFEST"
 
@@ -75,37 +82,15 @@ echo "Starting covariate PEB analysis..."
 
 cd "$PEB"
 
-"$MATLAB_CMD" -batch \
-"addpath(fullfile(pwd,'code','pipeline')); \
- input_path=fullfile(pwd,'..','dcm','dcm_output','dcm_models'); \
- out=dcm_peb_covariates_group(input_path,pwd,'emdn', \
- 'SubIDsFile','code/covariates/subids_openneuro17.txt', \
- 'CovariatesFile','code/covariates/age_sex_openneuro17.txt', \
- 'CovariateNames',{'Age','Sex'}, \
- 'OutputSubdir','emdn_openneuro17'); \
- C=readmatrix('code/covariates/age_sex_openneuro17.txt'); \
- X=[ones(size(C,1),1),C-mean(C,1)]; \
- assert(isequal(size(out.X),[17,3])); \
- assert(max(abs(out.X(:)-X(:)))<1e-10); \
- assert(isequal(size(out.PEB.Ep),[36,3])); \
- assert(numel(out.BMA.Ep)==108); \
- disp('SUCCESS: Covariate PEB estimation validated');"
+MATCMD="addpath(fullfile(pwd,'code','pipeline')); input_path=fullfile(pwd,'..','dcm','dcm_output','dcm_models'); out=dcm_peb_covariates_group(input_path,pwd,'emdn','SubIDsFile','code/covariates/subids_openneuro17.txt','CovariatesFile','code/covariates/age_sex_openneuro17.txt','CovariateNames',{'Age','Sex'},'OutputSubdir','emdn_openneuro17'); C=readmatrix('code/covariates/age_sex_openneuro17.txt'); X=[ones(size(C,1),1),C-mean(C,1)]; assert(isequal(size(out.X),[17,3])); assert(max(abs(out.X(:)-X(:)))<1e-10); assert(isequal(size(out.PEB.Ep),[36,3])); assert(numel(out.BMA.Ep)==108); disp('SUCCESS: Covariate PEB estimation validated');"
+
+"$MATLAB_CMD" -batch "$MATCMD"
 
 test -f "$RESULT"
 
 # Validate all nine exported connectivity matrices.
-"$MATLAB_CMD" -batch \
-"p='peb_results/emdn_openneuro17'; \
- effects={'Intercept','Age','Sex'}; \
- prefixes={'peb_A','bma_A','bma_PP_A'}; \
- for i=1:3; \
- for j=1:3; \
- f=fullfile(p,[prefixes{i} '_emdn_' effects{j} '.csv']); \
- A=readmatrix(f); \
- assert(isequal(size(A),[6,6])); \
- assert(all(isfinite(A(:)))); \
- end; \
- end; \
- disp('SUCCESS: All nine connectivity matrices validated');"
+CHECKCMD="p='peb_results/emdn_openneuro17'; effects={'Intercept','Age','Sex'}; prefixes={'peb_A','bma_A','bma_PP_A'}; for i=1:3, for j=1:3, f=fullfile(p,[prefixes{i} '_emdn_' effects{j} '.csv']); A=readmatrix(f); assert(isequal(size(A),[6,6])); assert(all(isfinite(A(:)))); end; end; disp('SUCCESS: All nine connectivity matrices validated');"
+
+"$MATLAB_CMD" -batch "$CHECKCMD"
 
 echo "SUCCESS: OpenNeuro age/sex PEB completed."
